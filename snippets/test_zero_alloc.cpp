@@ -9,9 +9,12 @@
 #include <malloc.h>
 #endif
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <mujoco/mujoco.h>
 
+#include "interceptor/analysis/kpis.hpp"
+#include "interceptor/analysis/scenarios.hpp"
 #include "interceptor/common/rng.hpp"
 #include "interceptor/config/constants.hpp"
 #include "interceptor/config/params.hpp"
@@ -104,6 +107,14 @@ std::filesystem::path scene_path() {
     return std::filesystem::path(INTERCEPTOR_REPO_ROOT) / "models" / "scene.xml";
 }
 
+struct TempDirGuard {
+    std::filesystem::path dir;
+    ~TempDirGuard() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+};
+
 }  // namespace
 
 void* operator new(std::size_t size) {
@@ -177,6 +188,7 @@ TEST_CASE(
     common::RngFactory rng(7);
     config::Params params = config::default_params();
     params.wind = simulation::gusty();
+    params.sensor = simulation::realistic_sensor_params();
 
     auto traj = simulation::SinusoidalTrajectory::create({
         .start_position_m = Eigen::Vector3d(9.0, 0.0, 5.0),
@@ -220,4 +232,36 @@ TEST_CASE(
     REQUIRE(run_res->min_range_m <= config::constants::R_MISS_MAX_M);
     REQUIRE(cpp_allocs == 0U);
     REQUIRE(mj_allocs == 0U);
+}
+
+TEST_CASE(
+    "In-memory headless KPI computation matches disk CSV KPI computation",
+    "[analysis][memory]"
+) {
+    using namespace interceptor;
+
+    const std::filesystem::path tmp =
+        std::filesystem::temp_directory_path() / "interceptor_test_in_mem_kpis";
+    TempDirGuard cleanup{tmp};
+
+    const std::filesystem::path yaml_path =
+        std::filesystem::path(INTERCEPTOR_REPO_ROOT) / "scenarios" / "stress" /
+        "sinusoidal_3d_spiral.yaml";
+    const auto sc = analysis::load_scenario(yaml_path);
+    REQUIRE(sc.has_value());
+
+    const auto disk_res = analysis::run_scenario(*sc, tmp, scene_path(), true);
+    const auto mem_res = analysis::run_scenario(*sc, tmp, scene_path(), false);
+    REQUIRE(disk_res.has_value());
+    REQUIRE(mem_res.has_value());
+
+    REQUIRE(mem_res->run.log_path.empty());
+    REQUIRE(mem_res->run.snapshot_path.empty());
+    REQUIRE(mem_res->run.num_steps == disk_res->run.num_steps);
+    REQUIRE(mem_res->kpis.miss_distance_m == Catch::Approx(disk_res->kpis.miss_distance_m).margin(1.0e-7));
+    REQUIRE(mem_res->kpis.time_to_intercept_s == Catch::Approx(disk_res->kpis.time_to_intercept_s).margin(1.0e-7));
+    REQUIRE(mem_res->kpis.z_overshoot_m == Catch::Approx(disk_res->kpis.z_overshoot_m).margin(1.0e-7));
+    REQUIRE(mem_res->kpis.command_saturation_frac == Catch::Approx(disk_res->kpis.command_saturation_frac).margin(1.0e-9));
+    REQUIRE(mem_res->kpis.max_target_speed_kmh == Catch::Approx(disk_res->kpis.max_target_speed_kmh).margin(1.0e-5));
+    REQUIRE(mem_res->kpis.success() == disk_res->kpis.success());
 }

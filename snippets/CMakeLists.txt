@@ -6,14 +6,45 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+set(INTERCEPTOR_SANITIZER "NONE" CACHE STRING "Sanitizer instrumentation: NONE, ASAN_UBSAN, TSAN")
+set_property(CACHE INTERCEPTOR_SANITIZER PROPERTY STRINGS NONE ASAN_UBSAN TSAN)
+option(INTERCEPTOR_BUILD_FUZZER "Build libFuzzer config parser fuzz target (requires Clang)" OFF)
+
 # Strict compiler warnings interface target for all user-written code.
 add_library(interceptor_warnings INTERFACE)
 if(MSVC)
-    target_compile_options(interceptor_warnings INTERFACE /W4 /WX)
+    target_compile_options(interceptor_warnings INTERFACE /W4 /WX /bigobj)
 else()
     target_compile_options(interceptor_warnings INTERFACE
         -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion
     )
+    if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(interceptor_warnings INTERFACE -Wa,-mbig-obj)
+    endif()
+endif()
+
+add_library(interceptor_sanitizers INTERFACE)
+if(INTERCEPTOR_SANITIZER STREQUAL "ASAN_UBSAN")
+    if(MSVC)
+        target_compile_options(interceptor_sanitizers INTERFACE /fsanitize=address)
+    else()
+        target_compile_options(interceptor_sanitizers INTERFACE
+            -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
+        )
+        target_link_options(interceptor_sanitizers INTERFACE
+            -fsanitize=address,undefined -fno-sanitize-recover=all
+        )
+    endif()
+elseif(INTERCEPTOR_SANITIZER STREQUAL "TSAN")
+    if(MSVC)
+        message(FATAL_ERROR "TSAN is only supported with GCC/Clang on Linux/macOS.")
+    endif()
+    target_compile_options(interceptor_sanitizers INTERFACE
+        -fsanitize=thread -fno-omit-frame-pointer
+    )
+    target_link_options(interceptor_sanitizers INTERFACE -fsanitize=thread)
+elseif(NOT INTERCEPTOR_SANITIZER STREQUAL "NONE")
+    message(FATAL_ERROR "Unknown INTERCEPTOR_SANITIZER='${INTERCEPTOR_SANITIZER}'.")
 endif()
 
 # --- Dependencies -------------------------------------------------------------
@@ -65,6 +96,21 @@ FetchContent_MakeAvailable(Eigen3 nlohmann_json yaml-cpp Catch2)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(SetupMuJoCo)
 
+function(interceptor_configure_runtime target_name)
+    if(WIN32)
+        add_custom_command(TARGET ${target_name} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:MuJoCo::mujoco>"
+                "$<TARGET_FILE_DIR:${target_name}>"
+        )
+    elseif(DEFINED MUJOCO_LIB_DIR)
+        set_target_properties(${target_name} PROPERTIES
+            BUILD_RPATH "${MUJOCO_LIB_DIR}"
+            INSTALL_RPATH "${MUJOCO_LIB_DIR}"
+        )
+    endif()
+endfunction()
+
 # --- Interceptor Core Library -------------------------------------------------
 add_library(interceptor_core STATIC
     src/analysis/kpis.cpp
@@ -79,6 +125,7 @@ add_library(interceptor_core STATIC
     src/control/motor_mixer.cpp
     src/control/outer_loop.cpp
     src/estimation/ekf.cpp
+    src/estimation/imm.cpp
     src/guidance/ogl.cpp
     src/guidance/time_to_go.cpp
     src/guidance/zem.cpp
@@ -93,6 +140,7 @@ add_library(interceptor_core STATIC
 target_include_directories(interceptor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(interceptor_core PUBLIC
     interceptor_warnings
+    interceptor_sanitizers
     Eigen3::Eigen
     nlohmann_json::nlohmann_json
     yaml-cpp::yaml-cpp
@@ -107,13 +155,7 @@ foreach(app_name IN ITEMS run_intercept run_scenarios run_montecarlo)
     target_compile_definitions(${app_name} PRIVATE
         INTERCEPTOR_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/.."
     )
-    if(WIN32)
-        add_custom_command(TARGET ${app_name} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:MuJoCo::mujoco>"
-                "$<TARGET_FILE_DIR:${app_name}>"
-        )
-    endif()
+    interceptor_configure_runtime(${app_name})
 endforeach()
 
 # --- Tests --------------------------------------------------------------------
@@ -130,11 +172,13 @@ add_executable(interceptor_tests
     tests/integration/test_scenario_suites.cpp
     tests/unit/test_actuators.cpp
     tests/unit/test_config.cpp
+    tests/unit/test_config_fuzz_regression.cpp
     tests/unit/test_control.cpp
     tests/unit/test_ekf.cpp
     tests/unit/test_frames.cpp
     tests/unit/test_guards.cpp
     tests/unit/test_guidance.cpp
+    tests/unit/test_imm.cpp
     tests/unit/test_kpis.cpp
     tests/unit/test_logging.cpp
     tests/unit/test_montecarlo.cpp
@@ -145,7 +189,6 @@ add_executable(interceptor_tests
     tests/unit/test_trajectories.cpp
     tests/unit/test_types_contracts.cpp
     tests/unit/test_wind.cpp
-    tests/unit/test_zero_alloc.cpp
 )
 target_link_libraries(interceptor_tests PRIVATE
     interceptor_core
@@ -154,16 +197,38 @@ target_link_libraries(interceptor_tests PRIVATE
 target_compile_definitions(interceptor_tests PRIVATE
     INTERCEPTOR_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
-
-if(WIN32)
-    # Copy mujoco.dll next to the test executable so ctest runs without PATH edits.
-    add_custom_command(TARGET interceptor_tests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:MuJoCo::mujoco>"
-            "$<TARGET_FILE_DIR:interceptor_tests>"
-    )
-endif()
+interceptor_configure_runtime(interceptor_tests)
 
 list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 include(Catch)
 catch_discover_tests(interceptor_tests)
+
+# Global operator new hooks conflict with ASan/TSan runtime interceptors, so isolate
+# test_zero_alloc into its own test binary built only in unsanitized configurations.
+if(INTERCEPTOR_SANITIZER STREQUAL "NONE")
+    add_executable(interceptor_zero_alloc_tests
+        tests/unit/test_zero_alloc.cpp
+    )
+    target_link_libraries(interceptor_zero_alloc_tests PRIVATE
+        interceptor_core
+        Catch2::Catch2WithMain
+    )
+    target_compile_definitions(interceptor_zero_alloc_tests PRIVATE
+        INTERCEPTOR_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/.."
+    )
+    interceptor_configure_runtime(interceptor_zero_alloc_tests)
+    catch_discover_tests(interceptor_zero_alloc_tests)
+endif()
+
+# --- Config Parser Fuzzer (Clang libFuzzer) -----------------------------------
+if(INTERCEPTOR_BUILD_FUZZER)
+    add_executable(config_parser_fuzzer fuzz/config_parser_fuzzer.cpp)
+    target_link_libraries(config_parser_fuzzer PRIVATE interceptor_core)
+    target_compile_options(config_parser_fuzzer PRIVATE
+        -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer
+    )
+    target_link_options(config_parser_fuzzer PRIVATE
+        -fsanitize=fuzzer,address,undefined
+    )
+    interceptor_configure_runtime(config_parser_fuzzer)
+endif()
