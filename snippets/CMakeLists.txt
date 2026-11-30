@@ -132,6 +132,7 @@ add_library(interceptor_core STATIC
     src/pipeline/orchestrator.cpp
     src/pipeline/scheduler.cpp
     src/simulation/actuators.cpp
+    src/simulation/imu_sensor.cpp
     src/simulation/mujoco_plant.cpp
     src/simulation/noisy_sensor.cpp
     src/simulation/trajectories.cpp
@@ -178,6 +179,7 @@ add_executable(interceptor_tests
     tests/unit/test_frames.cpp
     tests/unit/test_guards.cpp
     tests/unit/test_guidance.cpp
+    tests/unit/test_imu.cpp
     tests/unit/test_imm.cpp
     tests/unit/test_kpis.cpp
     tests/unit/test_logging.cpp

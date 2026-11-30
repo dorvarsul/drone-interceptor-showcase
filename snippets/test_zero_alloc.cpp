@@ -19,6 +19,9 @@
 #include "interceptor/config/constants.hpp"
 #include "interceptor/config/params.hpp"
 #include "interceptor/pipeline/orchestrator.hpp"
+#include "interceptor/simulation/imu_sensor.hpp"
+#include "interceptor/simulation/mujoco_plant.hpp"
+#include "interceptor/simulation/noisy_sensor.hpp"
 #include "interceptor/simulation/trajectories.hpp"
 
 namespace {
@@ -189,6 +192,7 @@ TEST_CASE(
     config::Params params = config::default_params();
     params.wind = simulation::gusty();
     params.sensor = simulation::realistic_sensor_params();
+    params.imu = simulation::realistic_imu_params();
 
     auto traj = simulation::SinusoidalTrajectory::create({
         .start_position_m = Eigen::Vector3d(9.0, 0.0, 5.0),
