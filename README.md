@@ -1,6 +1,6 @@
 # Deterministic C++23 & MuJoCo Quadcopter Interceptor
 
-A real-time, classically architected guidance, navigation, and control (GNC) simulation engine written in **C++23** and **MuJoCo**, achieving **>2,200× real-time** closed-loop Monte-Carlo execution with **zero dynamic heap allocations** in the 400 Hz control loop.
+A real-time, classically architected guidance, navigation, and control (GNC) simulation engine written in **C++23** and **MuJoCo**, achieving **~2,500× real-time** closed-loop Monte-Carlo execution with **zero dynamic heap allocations** in the 400 Hz control loop.
 
 Instead of learned policies, every flight-critical layer uses explicit first-principles aerospace mathematics, strict contract boundaries (`std::expected`), limit-aware optimal guidance, a 3-model Interacting Multiple Model (IMM) target tracker, and portable cross-platform seeded determinism.
 
@@ -24,15 +24,15 @@ Instead of learned policies, every flight-critical layer uses explicit first-pri
 
 | Metric | Target | Measured Result |
 | :--- | :--- | :--- |
-| **Monte-Carlo Throughput** | Real-time capable | **2,208× real-time** (1,000 flights / **1.67 s** wall, **1.67 ms/trial**) |
-| **Mission Success Rate** | ≥ 90.0% | **92.5%** (925/1,000 trials; 100% static, 100% linear, 98% sinusoidal) |
-| **Command Saturation Compliance** | ≤ 5% flight time | **94.9%** (up from 77% legacy; median **0.0%**) |
+| **Monte-Carlo Throughput** | Real-time capable | **2,502× real-time** (1,000 flights / **1.50 s** wall, **1.50 ms/trial**) |
+| **Mission Success Rate** | ≥ 90.0% | **93.1%** (`931/1,000` overall; **99.1%** / `908/916` airborne; `139/139` airborne `varying_speed`) |
+| **Command Saturation Compliance** | ≤ 5% flight time | **95.7%** (up from 77% legacy; median **0.0%**) |
 | **Median Hit Miss Distance** | ≤ 1.05 m | **0.006 m** (6 mm median hit across 1,000 trials) |
-| **Max Airborne Target Speed** | ≥ 83.6 km/h | **83.9 km/h** (`varying_speed_crossing_84kmh`; **0.013 m** miss, **0.0%** sat) |
-| **Realistic Degraded Sensing** | Dropouts + Clutter + FoV + Jitter | **81/100** intercepted with zero filter divergences (`realistic_sensor_params`) |
-| **400 Hz Loop Tick Latency** | < 2,500 µs budget | **4.70 µs median** (`6.17 µs` mean, `10.90 µs` p99 on desktop CPU) |
+| **Max Airborne Target Speed** | ≥ 83.6 km/h | **83.9 km/h** (`varying_speed_crossing_84kmh`; **0.012 m** miss, **0.0%** sat) |
+| **Realistic Degraded Sensing** | Dropouts + Clutter + FoV + Jitter | **93/100 (93.0%)** intercepted with M-of-N track confirmation & zero divergences |
+| **400 Hz Loop Tick Latency** | < 2,500 µs budget | **4.50 µs median** (`5.74 µs` mean, `10.40 µs` p99 on desktop CPU) |
 | **Hot-Loop Heap Allocations** | Strictly 0 | **0 C++ (`new`) and 0 MuJoCo (`mju_user_malloc`) allocations** |
-| **Unit & Integration Tests** | 100% deterministic | **119/119** Catch2/CTest cases (Debug & Release, NEES/NIS, TSan, fuzz regression) |
+| **Unit & Integration Tests** | 100% deterministic | **122/122** Catch2/CTest cases (Debug & Release, NEES/NIS, M-of-N, TSan, fuzz regression) |
 
 ---
 
@@ -46,9 +46,9 @@ Key source excerpts are included under [`snippets/`](snippets/) to illustrate th
 2. **Cross-Platform IEEE-754 PRNG ([`snippets/rng.hpp`](snippets/rng.hpp), [`snippets/rng.cpp`](snippets/rng.cpp))**
    - Replaces implementation-defined `<random>` distributions with portable IEEE-754 `uniform_01`, stateless Box-Muller `normal01`, `bernoulli`, and `weighted_index` layered on deterministic `FNV-1a + SplitMix64 + std::mt19937_64` streams (`RngFactory::derive_stream`).
 
-3. **Limit-Aware OGL + 3-Model IMM Estimation (`guidance/ogl.hpp`, `estimation/imm.hpp`)**
-   - Blends CV, CA, and Singer target models with ownship inertial acceleration isolation (`ownship_accel_world_m_s2()`), 3-DOF NIS clutter gating (`chi2 <= 25.0`), dropout coasting, and Monte-Carlo $\chi^2$ NEES/NIS statistical consistency tests.
-   - Couples IMM target-acceleration lead (`target_accel_lead_gain = 0.60`) with slow-closing horizon expansion and soft-terminal LQ effort regularization (`effort_regularization_tau_s = 0.115 s`) without masking saturation from `AccelerationCommandLimiter`.
+3. **Limit-Aware OGL + 3-Model IMM with M-of-N Track Confirmation (`guidance/ogl.hpp`, `estimation/imm.hpp`)**
+   - Blends CV, CA, and Singer target models with ownship inertial acceleration isolation (`ownship_accel_world_m_s2()`), fixed-buffer M-of-N track confirmation (`2-of-3` + sustained-gate re-acquisition), 3-DOF NIS clutter gating (`chi2 <= 25.0`), dropout coasting, and Monte-Carlo $\chi^2$ NEES/NIS statistical consistency tests.
+   - Couples IMM target-acceleration lead (`target_accel_lead_gain = 0.60`) with slow-closing horizon expansion, soft-terminal LQ effort regularization (`effort_regularization_tau_s = 0.115 s`), and a soft ownship altitude-floor guard (`min_altitude_agl_m = 0.30 m`) without masking saturation from `AccelerationCommandLimiter`.
 
 4. **Realistic Degraded Sensor Simulation (`simulation/noisy_sensor.hpp`)**
    - Supports finite update rates, zero-allocation circular-buffer latency jitter, body-frame azimuth/elevation FoV gating with camera mount pitch, max-range cutoff, packet dropouts, and uniform clutter detections.
