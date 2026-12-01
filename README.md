@@ -24,15 +24,15 @@ Instead of learned policies, every flight-critical layer uses explicit first-pri
 
 | Metric | Target | Measured Result |
 | :--- | :--- | :--- |
-| **Monte-Carlo Throughput** | Real-time capable | **2,427× real-time** (`10,000` flights in **13.91 s** wall, **1.39 ms/trial**; `1,000` in **1.38 s**) |
-| **Mission Success Rate** | ≥ 90.0% | **94.9%** (`949/1,000` seed 0; **99.7%** airborne; **9,469/10,000 = 94.69%** across `seeds 0..9`, **99.88%** airborne) |
-| **Command Saturation Compliance** | ≤ 5% flight time | **97.2%** (`seed=0`; **97.65%** across `10,000` trials; **11/11** stress probes PASS; median **0.0%**) |
-| **Median Hit Miss Distance** | ≤ 1.05 m | **0.0069 m** (~7 mm median hit across 1,000 trials) |
-| **Max Airborne Target Speed** | ≥ 83.6 km/h | **83.9 km/h** (`varying_speed_crossing_84kmh`; **0.005 m** miss, **0.3%** sat) |
-| **Realistic Sensing + 6-Axis IMU** | Dropouts + Clutter + FoV + Biased IMU | **95/100 (95.0%)** (`97.9%` airborne) with yaw pointing, M-of-N gate & zero divergences |
-| **400 Hz Loop Tick Latency** | < 2,500 µs budget | **4.70 µs median** (`5.97 µs` mean, `10.60 µs` p99 on desktop CPU) |
-| **Hot-Loop Heap Allocations** | Strictly 0 | **0 C++ (`new`) and 0 MuJoCo (`mju_user_malloc`) allocations** (with gusty wind + sensor + IMU) |
-| **Unit & Integration Tests** | 100% deterministic | **126/126** Catch2/CTest cases (Debug & Release, IMU, LOS-rate, NEES/NIS, multi-seed, TSan, fuzz regression) |
+| **Monte-Carlo Throughput** | Real-time capable | **2,074× real-time** (`10,000` flights in **16.45 s** wall, **1.64 ms/trial**; `1,000` in **1.64 s**) |
+| **Mission Success Rate** | ≥ 90.0% | **94.8%** (`948/1,000` seed 0; **99.8%** airborne; **9,461/10,000 = 94.61%** across `seeds 0..9`, **99.88%** airborne) |
+| **Command Saturation Compliance** | ≤ 5% flight time | **97.1%** (`seed=0`; **97.59%** across `10,000` trials; **11/11** stress probes PASS; median **0.0%**) |
+| **Median Hit Miss Distance** | ≤ 1.05 m | **~0.006 m** (single-digit mm median across 1,000 trials) |
+| **Max Airborne Target Speed** | ≥ 83.6 km/h | **83.9 km/h** (`varying_speed_crossing_84kmh`; **0.006 m** miss, **0.0%** sat) |
+| **Realistic Sensing + 6-Axis IMU** | Dropouts + Clutter + FoV + Biased IMU | **95/100 (95.0%)** (`97.9%` airborne) with closed-loop `AttitudeObserver`, yaw pointing & M-of-N gate |
+| **400 Hz Loop Tick Latency** | < 2,500 µs budget | **4.50 µs median** (`5.78 µs` mean, `10.10 µs` p99 on desktop CPU) |
+| **Hot-Loop Heap Allocations** | Strictly 0 | **0 C++ (`new`) and 0 MuJoCo (`mju_user_malloc`) allocations** (with gusty wind + sensor + IMU + observers) |
+| **Unit & Integration Tests** | 100% deterministic | **132/132** Catch2/CTest cases (Debug & Release, IMU, observers, DOB, NEES/NIS, multi-seed, TSan, fuzz regression) |
 
 ---
 
@@ -46,9 +46,9 @@ Key source excerpts are included under [`snippets/`](snippets/) to illustrate th
 2. **Cross-Platform IEEE-754 PRNG ([`snippets/rng.hpp`](snippets/rng.hpp), [`snippets/rng.cpp`](snippets/rng.cpp))**
    - Replaces implementation-defined `<random>` distributions with portable IEEE-754 `uniform_01`, stateless Box-Muller `normal01`, `bernoulli`, and `weighted_index` layered on deterministic `FNV-1a + SplitMix64 + std::mt19937_64` streams (`RngFactory::derive_stream`).
 
-3. **Limit-Aware Singer OGL + 3-Model IMM with LOS-Rate & M-of-N Track Confirmation**
-   - Blends CV, CA, and Singer target models with 6-axis strapdown IMU ownship acceleration isolation (`NoisyImuModel`), sequential LOS-rate (`[az_dot, el_dot]`) & passive angle-only updates, fixed-buffer M-of-N track confirmation (`2-of-3` + `6`-frame NIS re-acquisition), and 3-DOF NIS clutter gating (`chi2 <= 25.0`).
-   - Couples Singer-decayed target-acceleration ZEM with slow-closing horizon expansion, soft-terminal / juke LQ effort regularization (`effort_regularization_tau_s = 0.115 s`, `juke_damping_tau_s = 0.08 s`), yaw-aware differential flatness (`seeker_yaw_pointing` + linear drag feed-forward), and an ownship altitude-floor guard (`min_altitude_agl_m = 0.30 m`) without masking saturation from `AccelerationCommandLimiter`.
+3. **Limit-Aware Singer OGL + 3-Model IMM + Closed-Loop `AttitudeObserver` & `DisturbanceObserver`**
+   - Blends CV, CA, and Singer target models with velocity/yaw-aided $SO(3)$ PI `AttitudeObserver` gyro-bias estimation (`NoisyImuModel`), outer-loop `DisturbanceObserver` (with saturation anti-windup freeze), sequential LOS-rate (`[az_dot, el_dot]`) & passive angle-only updates, fixed-buffer M-of-N track confirmation (`2-of-3` + `6`-frame NIS re-acquisition), and 3-DOF NIS clutter gating (`chi2 <= 25.0`).
+   - Couples Singer-decayed target-acceleration ZEM with slow-closing horizon expansion, soft-terminal / juke LQ effort regularization (`effort_regularization_tau_s = 0.115 s`, `juke_damping_tau_s = 0.08 s`), yaw-aware differential flatness (`seeker_yaw_pointing` + linear drag feed-forward + DOB), and an ownship altitude-floor guard (`min_altitude_agl_m = 0.30 m`) without masking saturation from `AccelerationCommandLimiter`.
 
 4. **Realistic Degraded Sensor & 6-Axis IMU Simulation (`noisy_sensor.hpp`, `imu_sensor.hpp`)**
    - Models finite update rates, zero-allocation circular-buffer latency jitter, body-frame azimuth/elevation FoV gating with camera mount pitch, max-range cutoff, packet dropouts, uniform clutter, noisy LOS angular rates, and seeded turn-on bias + white noise on accelerometer & gyro axes.
