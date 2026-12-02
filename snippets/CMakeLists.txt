@@ -4,6 +4,7 @@ project(drone_interceptor LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(INTERCEPTOR_SANITIZER "NONE" CACHE STRING "Sanitizer instrumentation: NONE, ASAN_UBSAN, TSAN")
@@ -121,9 +122,11 @@ add_library(interceptor_core STATIC
     src/common/rng.cpp
     src/config/params.cpp
     src/control/command_limiter.cpp
+    src/control/disturbance_observer.cpp
     src/control/inner_loop.cpp
     src/control/motor_mixer.cpp
     src/control/outer_loop.cpp
+    src/estimation/attitude_observer.cpp
     src/estimation/ekf.cpp
     src/estimation/imm.cpp
     src/guidance/ogl.cpp
@@ -159,6 +162,23 @@ foreach(app_name IN ITEMS run_intercept run_scenarios run_montecarlo)
     interceptor_configure_runtime(${app_name})
 endforeach()
 
+# --- Shared C API (live interactive manual target control / Python bindings) --
+if(INTERCEPTOR_SANITIZER STREQUAL "NONE")
+    add_library(interceptor_capi SHARED src/c_api.cpp)
+    target_link_libraries(interceptor_capi PRIVATE interceptor_core)
+    set_target_properties(interceptor_capi PROPERTIES PREFIX "")
+    if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_link_options(interceptor_capi PRIVATE
+            -static-libgcc
+            -static-libstdc++
+            -Wl,-Bstatic,--whole-archive
+            -lwinpthread
+            -Wl,--no-whole-archive,-Bdynamic
+        )
+    endif()
+    interceptor_configure_runtime(interceptor_capi)
+endif()
+
 # --- Tests --------------------------------------------------------------------
 enable_testing()
 include(CTest)
@@ -184,6 +204,7 @@ add_executable(interceptor_tests
     tests/unit/test_kpis.cpp
     tests/unit/test_logging.cpp
     tests/unit/test_montecarlo.cpp
+    tests/unit/test_observers.cpp
     tests/unit/test_rng.cpp
     tests/unit/test_scenarios.cpp
     tests/unit/test_scheduler.cpp

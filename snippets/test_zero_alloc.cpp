@@ -239,6 +239,67 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "Closed-loop 400 Hz ReactiveEvader performs zero heap allocations in C++ and MuJoCo step",
+    "[pipeline][memory][diverse]"
+) {
+    using namespace interceptor;
+
+    common::RngFactory rng(19);
+    config::Params params = config::default_params();
+    params.wind = simulation::gusty();
+    params.sensor = simulation::realistic_sensor_params();
+    params.imu = simulation::realistic_imu_params();
+
+    auto evader = simulation::ReactiveEvader::create({
+        .start_position_m = Eigen::Vector3d(10.0, 1.0, 5.0),
+        .initial_velocity_m_s = Eigen::Vector3d(-1.5, 0.5, 0.0),
+        .trigger_range_m = 6.0,
+        .max_evasive_accel_m_s2 = 6.5,
+        .max_speed_m_s = 11.0,
+        .min_altitude_m = 1.5,
+    });
+    REQUIRE(evader.has_value());
+    auto fallback = simulation::StaticTrajectory::create(evader->position_m());
+    REQUIRE(fallback.has_value());
+
+    auto components = pipeline::build_intercept(
+        rng,
+        params,
+        simulation::TargetTrajectory{*fallback},
+        Eigen::Vector3d(0.0, 0.0, 2.0),
+        scene_path(),
+        *evader
+    );
+    REQUIRE(components.has_value());
+
+    pipeline::Orchestrator orch(std::move(*components), params, 19);
+    const pipeline::RunOptions run_opts{
+        .num_steps = 10 * config::constants::SIM_HZ,
+        .run_id = "zero_alloc_reactive",
+        .terminate_on_intercept = true,
+        .write_logs = false,
+    };
+
+    std::size_t cpp_allocs = 0U;
+    std::size_t mj_allocs = 0U;
+    std::expected<pipeline::RunResult, common::PipelineError> run_res =
+        std::unexpected(common::PipelineError::contract("uninitialized"));
+    {
+        MujocoAllocGuard mj_guard;
+        AllocCountGuard cpp_guard;
+        run_res = orch.run(run_opts);
+        cpp_allocs = cpp_guard.count;
+        mj_allocs = mj_guard.count.load(std::memory_order_relaxed);
+    }
+
+    REQUIRE(run_res.has_value());
+    REQUIRE(run_res->num_steps > 400);
+    REQUIRE(run_res->min_range_m <= config::constants::R_MISS_MAX_M);
+    REQUIRE(cpp_allocs == 0U);
+    REQUIRE(mj_allocs == 0U);
+}
+
+TEST_CASE(
     "In-memory headless KPI computation matches disk CSV KPI computation",
     "[analysis][memory]"
 ) {
