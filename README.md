@@ -30,14 +30,14 @@ Instead of learned policies, every flight-critical layer uses explicit first-pri
 | :--- | :--- | :--- |
 | **Monte-Carlo Throughput** | Real-time capable | **2,074× real-time** (`10,000` flights in **16.45 s** wall, **1.64 ms/trial**; `1,000` in **1.64 s**) |
 | **Mission Success Rate** | ≥ 90.0% | **94.8%** (`948/1,000` seed 0; **99.8%** airborne; **9,461/10,000 = 94.61%** across `seeds 0..9`, **99.88%** airborne) |
-| **Diversified 9-Family MC (`--diverse`)** | ≥ 90.0% across all target kinematics | **95.7%** (`957/1,000`; **98.7%** airborne; `100%` on `constant_turn`, `dive_attack`, `reactive_evader`; `6/6` diverse probes PASS) |
-| **Command Saturation Compliance** | ≤ 5% flight time | **97.1%** (`seed=0`; **97.59%** across `10,000` trials; **11/11** stress + **6/6** diverse probes PASS) |
+| **Diversified 9-Family MC (`--diverse`)** | ≥ 90.0% across all target kinematics | **97.03%** (`9,703/10,000` across `seeds 0..9`; **99.61%** airborne; **95.8%** under combined degraded sensing + biased IMU; `6/6` diverse probes PASS) |
+| **Command Saturation Compliance** | ≤ 5% flight time | **97.1%** (`seed=0`; **97.59%** across `10,000` trials; **96.51%** across `--diverse` `10,000`; **11/11** stress + **6/6** diverse PASS) |
 | **Median Hit Miss Distance** | ≤ 1.05 m | **~0.006 m** (single-digit mm median across 1,000 trials) |
 | **Max Airborne Target Speed** | ≥ 83.6 km/h | **83.9 km/h** (`varying_speed_crossing_84kmh`; **0.006 m** miss, **0.0%** sat) |
-| **Realistic Sensing + 6-Axis IMU** | Dropouts + Clutter + FoV + Biased IMU | **95/100 (95.0%)** (`97.9%` airborne) with closed-loop `AttitudeObserver`, yaw pointing & M-of-N gate |
+| **Realistic Sensing + 6-Axis IMU** | Dropouts + Clutter + FoV + Biased IMU | **95/100 (95.0%)** baseline (`97.9%` airborne) and **958/1,000 (95.8%)** `--diverse` (`98.4%` airborne) |
 | **400 Hz Loop Tick Latency** | < 2,500 µs budget | **4.50 µs median** (`5.78 µs` mean, `10.10 µs` p99 on desktop CPU) |
 | **Hot-Loop Heap Allocations** | Strictly 0 | **0 C++ (`new`) and 0 MuJoCo (`mju_user_malloc`) allocations** (with gusty wind + sensor + IMU + observers + `ReactiveEvader`) |
-| **Unit & Integration Tests** | 100% deterministic | **137/137** Catch2/CTest cases (Debug & Release, IMU, observers, DOB, diverse targets, multi-seed, TSan, fuzz regression) |
+| **Unit & Integration Tests** | 100% deterministic | **138/138** Catch2/CTest cases (Debug & Release, IMU, observers, DOB, diverse targets, multi-seed, TSan, fuzz regression) |
 
 ---
 

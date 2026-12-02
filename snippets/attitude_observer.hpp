@@ -18,9 +18,9 @@
 namespace interceptor::estimation {
 
 struct AttitudeObserverConfig {
-    double kp_velocity = 6.0;
-    double kp_attitude = 12.0;
-    double ki_gyro_bias = 8.0;
+    double kp_velocity = 3.0;
+    double kp_attitude = 4.0;
+    double ki_gyro_bias = 1.5;
     double kp_mag_yaw = 1.0;
     double max_gyro_bias_rad_s = 0.25;
 };
