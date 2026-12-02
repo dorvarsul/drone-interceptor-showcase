@@ -20,21 +20,25 @@ Instead of learned policies, every flight-critical layer uses explicit first-pri
 | :---: |
 | ![Observer and DOB Telemetry](docs/media/observer_dob_telemetry.png) |
 
-> *Top: 3D MuJoCo replay, sinusoidal tracking, Monte-Carlo KPI distributions, and architecture. Bottom: real 400 Hz C++23 telemetry showing corkscrew / step-jink / dive-skim / closed-loop `ReactiveEvader` intercepts, `< 1°` `AttitudeObserver` tilt error under `0.015 rad/s` gyro bias + gusty crosswind, `DisturbanceObserver` `[+0.5, -0.4] m/s²` wind estimation, and IMM `Singer` mode switching.*
+| **Closed-Loop ReactiveEvader (IMU + Degraded Seeker)** | **Live Manual Target Control (`interceptor_capi`)** |
+| :---: | :---: |
+| ![ReactiveEvader Pursuit](docs/media/reactive_evader_pursuit.gif) | ![Manual Target Chase](docs/media/manual_target_chase.gif) |
+
+> *Top & Middle: 3D MuJoCo replay, sinusoidal tracking, Monte-Carlo KPI distributions, architecture, and 400 Hz multi-family IMU/DOB/IMM telemetry (`< 1°` `AttitudeObserver` error). Bottom: MuJoCo 3D pursuit + live telemetry showing a closed-loop `ReactiveEvader` terminal dodge (`R <= 6.5 m`, IMM `P(Singer)` surging to `0.95`, `0.042 m` hit under degraded seeker + biased IMU) and live manual target steering via `scripts/play_target.py` (`0.126 m` hit).*
 
 ---
 
-## Key Verified Metrics (`--trials 1000 --seed 0`, 10-Seed `10,000`-Flight Sweep & `--diverse` 9-Family Suite)
+## Key Verified Metrics (`--trials 1000 --seed 0`, 10-Seed `10,000`-Flight Sweeps & `--diverse` 9-Family Suite)
 
 | Metric | Target | Measured Result |
 | :--- | :--- | :--- |
 | **Monte-Carlo Throughput** | Real-time capable | **2,074× real-time** (`10,000` flights in **16.45 s** wall, **1.64 ms/trial**; `1,000` in **1.64 s**) |
 | **Mission Success Rate** | ≥ 90.0% | **94.8%** (`948/1,000` seed 0; **99.8%** airborne; **9,461/10,000 = 94.61%** across `seeds 0..9`, **99.88%** airborne) |
-| **Diversified 9-Family MC (`--diverse`)** | ≥ 90.0% across all target kinematics | **97.03%** (`9,703/10,000` across `seeds 0..9`; **99.61%** airborne; **95.8%** under combined degraded sensing + biased IMU; `6/6` diverse probes PASS) |
-| **Command Saturation Compliance** | ≤ 5% flight time | **97.1%** (`seed=0`; **97.59%** across `10,000` trials; **96.51%** across `--diverse` `10,000`; **11/11** stress + **6/6** diverse PASS) |
+| **Diversified 9-Family MC (`--diverse`)** | ≥ 90.0% across all target kinematics | **97.05%** (`9,705/10,000` across `seeds 0..9`; **99.61%** airborne; **9,631/10,000 = 96.31%** / **98.81%** airborne under combined degraded sensing + biased IMU; `6/6` diverse probes PASS) |
+| **Command Saturation Compliance** | ≤ 5% flight time | **97.1%** (`seed=0`; **97.59%** across `10,000` trials; **96.53%** across `--diverse` `10,000`; **11/11** stress + **6/6** diverse PASS) |
 | **Median Hit Miss Distance** | ≤ 1.05 m | **~0.006 m** (single-digit mm median across 1,000 trials) |
 | **Max Airborne Target Speed** | ≥ 83.6 km/h | **83.9 km/h** (`varying_speed_crossing_84kmh`; **0.006 m** miss, **0.0%** sat) |
-| **Realistic Sensing + 6-Axis IMU** | Dropouts + Clutter + FoV + Biased IMU | **95/100 (95.0%)** baseline (`97.9%` airborne) and **958/1,000 (95.8%)** `--diverse` (`98.4%` airborne) |
+| **Realistic Sensing + 6-Axis IMU** | Dropouts + Clutter + FoV + Biased IMU | **945/1,000 (94.5%)** baseline (`99.4%` airborne) and **9,631/10,000 (96.31%)** `--diverse` (`98.81%` airborne, `1,953× RTF`) |
 | **400 Hz Loop Tick Latency** | < 2,500 µs budget | **4.50 µs median** (`5.78 µs` mean, `10.10 µs` p99 on desktop CPU) |
 | **Hot-Loop Heap Allocations** | Strictly 0 | **0 C++ (`new`) and 0 MuJoCo (`mju_user_malloc`) allocations** (with gusty wind + sensor + IMU + observers + `ReactiveEvader`) |
 | **Unit & Integration Tests** | 100% deterministic | **138/138** Catch2/CTest cases (Debug & Release, IMU, observers, DOB, diverse targets, multi-seed, TSan, fuzz regression) |
